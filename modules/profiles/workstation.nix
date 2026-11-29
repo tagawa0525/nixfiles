@@ -143,6 +143,11 @@
   # （インストーラーが見るのは Secure Boot に対応したファームウェアかどうかなので、nixpkgs の QEMU に
   # 同梱される OVMF で足りる。鍵は登録されていないので、ゲストの Secure Boot は無効のまま）
   virtualisation.libvirtd.qemu.swtpm.enable = true;
+  # Secure Boot を有効にするゲスト向けの、Microsoft の鍵を登録した OVMF（OVMF_CODE.fd と OVMF_VARS.ms.fd）。
+  # libvirt の自動選択が読むのは /var/lib/qemu/firmware だけで、libvirtd モジュールが QEMU 同梱の分で丸ごと
+  # 占める（足す口が無い）ので、VM の XML の loader と nvram の template にこのパスを書く。ストアのパスでなく
+  # /etc を指すのは、nixpkgs の更新で OVMF のパスが変わっても XML を書き換えずに済むようにするため
+  environment.etc."qemu/ovmf-ms".source = "${pkgs.OVMFFull.fd}/FV";
   programs.virt-manager.enable = true; # VM管理用GUI
   # ユーザーの libvirtd グループ加入は user モジュール側で
   # config.virtualisation.libvirtd.enable をトリガーに条件つき追加する
