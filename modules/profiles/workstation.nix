@@ -141,12 +141,15 @@
   virtualisation.libvirtd.enable = true;
   # Windows 11 のインストーラーは TPM 2.0 を要求する。swtpm でゲストに仮想 TPM を渡す
   # （インストーラーが見るのは Secure Boot に対応したファームウェアかどうかなので、nixpkgs の QEMU に
-  # 同梱される OVMF で足りる。鍵は登録されていないので、ゲストの Secure Boot は無効のまま）
+  # 同梱される OVMF で足りる。その OVMF には鍵が登録されていないので、それを使うゲストの Secure Boot は無効のまま）
   virtualisation.libvirtd.qemu.swtpm.enable = true;
   # Secure Boot を有効にするゲスト向けの、Microsoft の鍵を登録した OVMF（OVMF_CODE.fd と OVMF_VARS.ms.fd）。
-  # libvirt の自動選択が読むのは /var/lib/qemu/firmware だけで、libvirtd モジュールが QEMU 同梱の分で丸ごと
-  # 占める（足す口が無い）ので、VM の XML の loader と nvram の template にこのパスを書く。ストアのパスでなく
-  # /etc を指すのは、nixpkgs の更新で OVMF のパスが変わっても XML を書き換えずに済むようにするため
+  # libvirt の自動選択（<os firmware='efi'>）が読む /var/lib/qemu/firmware は、libvirtd モジュールが QEMU 同梱の
+  # 分で占め、足す口が無い（#717）。VM の XML では firmware='efi' と <firmware> を外し、<loader> に OVMF_CODE.fd、
+  # <nvram template> に OVMF_VARS.ms.fd を書く。loader の secure='yes'、q35、<smm state='on'/> も要る
+  # （virt-manager の Windows 11 の既定が満たす）。ストアのパスでなく /etc を指すのは、nixpkgs の更新で OVMF の
+  # パスが変わっても XML を書き換えずに済むようにするため。VM の NVRAM は初回の起動でテンプレートをコピーしたままなので、
+  # edk2 の変数領域の大きさが変わる更新（2 MB から 4 MB のような）では、VM の NVRAM を作り直す
   environment.etc."qemu/ovmf-ms".source = "${pkgs.OVMFFull.fd}/FV";
   programs.virt-manager.enable = true; # VM管理用GUI
   # ユーザーの libvirtd グループ加入は user モジュール側で
