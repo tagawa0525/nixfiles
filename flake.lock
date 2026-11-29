@@ -71,11 +71,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795916564,
-        "narHash": "sha256-FcKGJ49rynoKcuh08Gvv9KCZ6kacE52W6Cc749zqqak=",
+        "lastModified": 1795960482,
+        "narHash": "sha256-L2SdejvMHHkUz4GyXODlmReVQGba08HLO9TeBOni8z4=",
         "owner": "tagawa0525",
         "repo": "claude-harness",
-        "rev": "eca065dc9b032a13eb5a5feabc2eeba74635f145",
+        "rev": "561c672376041bd366e545bf9a5c462c4db18685",
         "type": "github"
       },
       "original": {
