@@ -222,4 +222,13 @@ in
     )
   '';
 
+  # virt-manager の接続先を qemu:///system に固定する。virt-manager は既定の接続先を /usr/bin/qemu* などの
+  # FHS の固定パスの有無で決める（virtManager/createconn.py の _default_uri）ので、NixOS では見つけられず
+  # 「デフォルトのハイパーバイザーが検出できません」と出て、接続が無いまま起動する
+  dconf.settings = lib.mkIf osConfig.programs.virt-manager.enable {
+    "org/virt-manager/virt-manager/connections" = {
+      autoconnect = [ "qemu:///system" ];
+      uris = [ "qemu:///system" ];
+    };
+  };
 }
