@@ -1,7 +1,7 @@
 # =============================================================================
 # デスクトップ環境の設定
 # =============================================================================
-# COSMIC DE, XDG, fcitx5, mimeApps などデスクトップ関連の設定
+# COSMIC DE, XDG, fcitx5, mimeApps, virt-manager などデスクトップ関連の設定
 # =============================================================================
 
 {
@@ -222,13 +222,21 @@ in
     )
   '';
 
+  # ===========================================================================
+  # virt-manager
+  # ===========================================================================
   # virt-manager の接続先を qemu:///system に固定する。virt-manager は既定の接続先を /usr/bin/qemu* などの
   # FHS の固定パスの有無で決める（virtManager/createconn.py の _default_uri）ので、NixOS では見つけられず
-  # 「デフォルトのハイパーバイザーが検出できません」と出て、接続が無いまま起動する
-  dconf.settings = lib.mkIf osConfig.programs.virt-manager.enable {
-    "org/virt-manager/virt-manager/connections" = {
-      autoconnect = [ "qemu:///system" ];
-      uris = [ "qemu:///system" ];
-    };
-  };
+  # 「デフォルトのハイパーバイザーが検出できません」と出て、接続が無いまま起動する。session でなく system なのは、
+  # VM と OVMF の設定（modules/profiles/workstation.nix）が libvirtd のシステムのデーモンの側にあるため。
+  # uris は activation のたびに丸ごと書き戻すので、GUI の「接続を追加」で足した接続は次の rebuild で消える。
+  # 残したい接続（qemu+ssh:// など）はここの uris に足す
+  dconf.settings =
+    lib.mkIf (osConfig.programs.virt-manager.enable && osConfig.virtualisation.libvirtd.enable)
+      {
+        "org/virt-manager/virt-manager/connections" = {
+          autoconnect = [ "qemu:///system" ];
+          uris = [ "qemu:///system" ];
+        };
+      };
 }
