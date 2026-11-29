@@ -145,11 +145,13 @@
   virtualisation.libvirtd.qemu.swtpm.enable = true;
   # Secure Boot を有効にするゲスト向けの、Microsoft の鍵を登録した OVMF（OVMF_CODE.fd と OVMF_VARS.ms.fd）。
   # libvirt の自動選択（<os firmware='efi'>）が読む /var/lib/qemu/firmware は、libvirtd モジュールが QEMU 同梱の
-  # 分で占め、足す口が無い（#717）。VM の XML では firmware='efi' と <firmware> を外し、<loader> に OVMF_CODE.fd、
-  # <nvram template> に OVMF_VARS.ms.fd を書く。loader の secure='yes'、q35、<smm state='on'/> も要る
-  # （virt-manager の Windows 11 の既定が満たす）。ストアのパスでなく /etc を指すのは、nixpkgs の更新で OVMF の
-  # パスが変わっても XML を書き換えずに済むようにするため。VM の NVRAM は初回の起動でテンプレートをコピーしたままなので、
-  # edk2 の変数領域の大きさが変わる更新（2 MB から 4 MB のような）では、VM の NVRAM を作り直す
+  # 分で占め、足す口が無い（#717）。VM の XML では firmware='efi' と <firmware> を外し、
+  # <loader readonly='yes' secure='yes' type='pflash' format='raw'> に OVMF_CODE.fd、<nvram template> に
+  # OVMF_VARS.ms.fd を書く。q35 と <smm state='on'/> も要る（virt-manager の Windows 11 の既定が満たす）。
+  # libvirt は VM の NVRAM が無いときだけテンプレートをコピーするので、既存の VM を切り替えたら最初の起動を
+  # virsh start <VM> --reset-nvram にする（しないと鍵の無い NVRAM のまま）。ストアのパスでなく /etc を指すのは、
+  # nixpkgs の更新で OVMF のパスが変わっても XML を書き換えずに済むようにするため。edk2 のフラッシュの配置
+  # （FD_SIZE）が変わって変数領域の大きさが変わる更新でも、同じく --reset-nvram で作り直す
   environment.etc."qemu/ovmf-ms".source = "${pkgs.OVMFFull.fd}/FV";
   programs.virt-manager.enable = true; # VM管理用GUI
   # ユーザーの libvirtd グループ加入は user モジュール側で
