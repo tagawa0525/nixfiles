@@ -139,6 +139,9 @@
   # ハードウェア仮想化によるVM実行環境
   # Windows VM、開発環境の分離などに使用
   virtualisation.libvirtd.enable = true;
+  # Windows 11 のインストーラーは TPM 2.0 を要求する。swtpm でゲストに仮想 TPM を渡す
+  # （UEFI の Secure Boot 用 OVMF は nixpkgs の QEMU に同梱されるので設定は要らない）
+  virtualisation.libvirtd.qemu.swtpm.enable = true;
   programs.virt-manager.enable = true; # VM管理用GUI
   # ユーザーの libvirtd グループ加入は user モジュール側で
   # config.virtualisation.libvirtd.enable をトリガーに条件つき追加する
