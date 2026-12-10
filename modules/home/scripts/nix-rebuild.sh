@@ -444,14 +444,17 @@ use_local_builds() {
 max-jobs = auto"
 }
 
-# リモートのビルダー（/etc/nix/machines）のどれにも届かなければ、--local と同じく手元でビルドする（ADR-0085）。
+# リモートのビルダー（/etc/nix/machines）のどれにも届かなければ、--local と同じく手元でビルドする。
 # ラップトップは max-jobs = 0 なので、r995 が落ちていると何もビルドできず、毎朝の自動更新も失敗し続ける。
 # nix store ping ではなく SSH の口への TCP の接続で見るのは、ビルダーの鍵が root（nix-daemon）のもので、この利用者からは
-# 読めないため。ファイルが無いか空のホスト（r995 自身）は確かめない
+# 読めないため。ファイルが無いか空のホスト（r995 自身）は確かめない。
+# 1 回の失敗で切り替えないのは、復帰の直後に自動更新が走ると Tailscale がまだつながっておらず、届くビルダーがあるのに
+# 全ホストの検証ビルドを手元で実行してしまうため。間隔は環境から受ける（テストが縮める）
 MACHINES=${NIX_REBUILD_MACHINES:-/etc/nix/machines}
-fall_back_to_local_builds() {
-  [[ -z "$LOCAL" && -s "$MACHINES" ]] || return 0
-  local uri hostport host port unreachable=()
+PROBE_INTERVAL=${NIX_REBUILD_PROBE_INTERVAL:-5}
+PROBE_ROUNDS=3
+any_builder_reachable() {
+  local uri hostport host port
   while read -r uri _; do
     [[ -n "$uri" && "$uri" != \#* ]] || continue
     hostport=${uri#*://}
@@ -464,10 +467,20 @@ fall_back_to_local_builds() {
     if timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$host" "$port" 2> /dev/null; then
       return 0
     fi
-    unreachable+=("$hostport")
   done < "$MACHINES"
-  ((${#unreachable[@]} > 0)) || return 0
-  echo "⚠️  リモートのビルダー（${unreachable[*]}）に届かないので、手元でビルドします（--local と同じ）"
+  return 1
+}
+
+fall_back_to_local_builds() {
+  [[ -z "$LOCAL" && -s "$MACHINES" ]] || return 0
+  local round names
+  for ((round = 1; round <= PROBE_ROUNDS; round++)); do
+    any_builder_reachable && return 0
+    ((round == PROBE_ROUNDS)) || sleep "$PROBE_INTERVAL"
+  done
+  names=$(awk '$1 !~ /^#/ && NF { sub(/^[^:]*:\/\//, "", $1); sub(/^[^@]*@/, "", $1); printf "%s%s", sep, $1; sep = " " }' "$MACHINES")
+  [[ -n "$names" ]] || return 0
+  echo "⚠️  リモートのビルダー（$names）に届かないので、手元でビルドします（--local と同じ）"
   LOCAL=1
 }
 
