@@ -28,6 +28,11 @@ export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
 export GIT_CONFIG_NOSYSTEM=1
 # 呼ぶ側の NIX_CONFIG を持ち込まない（--local の有無を、スクリプトが足した設定だけで見る）
 unset NIX_CONFIG
+# 実機の /etc/nix/machines（ラップトップでは r995）を読まない。無いファイルは、ビルダーの無いホストと同じ扱い
+export NIX_REBUILD_MACHINES="$WORK/machines"
+# 届かないビルダーを確かめ直す間隔と、待つ時間を縮める（既定のままだと、届かない場合のテストが待つ）
+export NIX_REBUILD_PROBE_INTERVAL=0.1
+export NIX_REBUILD_PROBE_WINDOW=0.3
 git config --global user.name test
 git config --global user.email test@example.com
 git config --global init.defaultBranch main
@@ -123,7 +128,7 @@ if [[ "$(cat "$WORK/nix.args" 2>/dev/null)" == "flake update" ]]; then
 else
   ng "引数の無い update は nix flake update を呼ぶ"
 fi
-# ハーネスの直しだけを反映する（その日の nixpkgs のビルドの失敗に巻き込まれない）
+# ハーネスの修正だけを反映する（その日の nixpkgs のビルドの失敗に巻き込まれない）
 rm -f "$WORK/nix.args"
 bash "$SCRIPT" update claude-harness >"$WORK/out" 2>&1 || true
 if [[ "$(cat "$WORK/nix.args" 2>/dev/null)" == "flake update claude-harness" ]]; then
@@ -143,7 +148,7 @@ else
 fi
 rm -f "$WORK/bin/jq"
 # nix flake update は、flake に無い input の名前を警告だけで通す（終了コード 0）。打ち間違いのまま検証と切り替えまで
-# 進み、直しが入っていないのに成功に見える
+# 進み、修正が入っていないのに成功に見える
 for bad in claude-harnes --commit-lock-file; do
   rm -f "$WORK/nix.args"
   if bash "$SCRIPT" update "$bad" >"$WORK/out" 2>&1; then
@@ -473,6 +478,76 @@ for mode in "" --local; do
     ok "update ${mode:-（--local なし）} は、sudoers の固定のコマンド行で switch する（--local は検証のビルドも手元）"
   fi
 done
+
+echo "==> リモートのビルダーのどれにも届かなければ、--local と同じく手元でビルドする"
+# 届く口は、接続を受けるだけのサーバーを置く。届かない口は、一度取ってから閉じた空きのポート（接続を拒まれる）
+python3 -c '
+import socket, sys, time
+s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen()
+print(s.getsockname()[1], flush=True); time.sleep(120)
+' > "$WORK/listen.port" &
+LISTENER=$!
+trap 'kill "$LISTENER" 2>/dev/null; rm -rf "$WORK"' EXIT
+for _ in $(seq 50); do [[ -s "$WORK/listen.port" ]] && break; sleep 0.1; done
+open_port=$(cat "$WORK/listen.port")
+closed_port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+machine() { echo "ssh-ng://nix-ssh@127.0.0.1:$1 x86_64-linux /root/.ssh/nix-remote-builder 16 4 kvm,big-parallel - -"; }
+local_line="/run/current-system/sw/bin/nixos-rebuild switch --flake $REPO --builders @/dev/null --max-jobs auto"
+
+machine "$closed_port" > "$WORK/machines"
+git -C "$REPO" checkout -q -- flake.lock 2>/dev/null || true
+rm -f "$WORK/sudo.args" "$WORK/nix.config"
+bash "$SCRIPT" update >"$WORK/out" 2>&1 || true
+if [[ "$(cat "$WORK/sudo.args" 2>/dev/null)" != "$local_line" ]] ||
+  ! { grep -qx "builders =" "$WORK/nix.config" && grep -qx "max-jobs = auto" "$WORK/nix.config"; }; then
+  ng "届かないビルダーだけのときの update は、検証のビルドと switch を手元でビルドさせる"
+elif ! grep -q "127.0.0.1:$closed_port" "$WORK/out"; then
+  ng "手元に切り替えたことを、届かなかったビルダーの名前とともに表示する"
+else
+  ok "届かないビルダーだけのときの update は、そのことを表示して、検証のビルドと switch を手元でビルドさせる"
+fi
+rm -f "$WORK/sudo.args"
+bash "$SCRIPT" rebuild >"$WORK/out" 2>&1 || true
+if [[ "$(cat "$WORK/sudo.args" 2>/dev/null)" == "$local_line" ]]; then
+  ok "届かないビルダーだけのときの rebuild は、手元でビルドさせる"
+else
+  ng "届かないビルダーだけのときの rebuild は、手元でビルドさせる: $(cat "$WORK/sudo.args" 2>/dev/null)"
+fi
+
+{ machine "$closed_port"; machine "$open_port"; } > "$WORK/machines"
+git -C "$REPO" checkout -q -- flake.lock 2>/dev/null || true
+rm -f "$WORK/sudo.args" "$WORK/nix.config"
+bash "$SCRIPT" update >"$WORK/out" 2>&1 || true
+if [[ "$(cat "$WORK/sudo.args" 2>/dev/null)" == "/run/current-system/sw/bin/nixos-rebuild switch --flake $REPO" ]] &&
+  [[ -s "$WORK/nix.config" ]] && ! grep -q "builders =" "$WORK/nix.config"; then
+  ok "届くビルダーが 1 つでもあれば、update はビルドの置き場を変えない"
+else
+  ng "届くビルダーが 1 つでもあれば、update はビルドの置き場を変えない: $(cat "$WORK/sudo.args" 2>/dev/null)"
+fi
+kill "$LISTENER" 2>/dev/null || true
+
+# 復帰の直後は Tailscale がまだつながっていない。名前の解決や接続がすぐ失敗しても、待つ時間のうちに届くようになった
+# ビルダーには投げる（回数で数えると、すぐ失敗する間は数秒で手元に切り替わる）。ポートは最初から取っておき、受け付けを
+# 遅らせる（listen までは接続を拒む。ポートを手放すと、その間にほかに取られうる）
+python3 -c '
+import socket, time
+s = socket.socket(); s.bind(("127.0.0.1", 0))
+print(s.getsockname()[1], flush=True); time.sleep(2.5); s.listen(); time.sleep(30)
+' > "$WORK/late.port" &
+LISTENER=$!
+for _ in $(seq 50); do [[ -s "$WORK/late.port" ]] && break; sleep 0.1; done
+machine "$(cat "$WORK/late.port")" > "$WORK/machines"
+git -C "$REPO" checkout -q -- flake.lock 2>/dev/null || true
+rm -f "$WORK/sudo.args" "$WORK/nix.config"
+NIX_REBUILD_PROBE_INTERVAL=0.5 NIX_REBUILD_PROBE_WINDOW=6 bash "$SCRIPT" update >"$WORK/out" 2>&1 || true
+if [[ "$(cat "$WORK/sudo.args" 2>/dev/null)" == "/run/current-system/sw/bin/nixos-rebuild switch --flake $REPO" ]] &&
+  [[ -s "$WORK/nix.config" ]] && ! grep -q "builders =" "$WORK/nix.config"; then
+  ok "待つ時間のうちに届くようになったビルダーには、そのまま投げる"
+else
+  ng "待つ時間のうちに届くようになったビルダーには、そのまま投げる: $(cat "$WORK/sudo.args" 2>/dev/null)"
+fi
+kill "$LISTENER" 2>/dev/null || true
+rm -f "$WORK/machines"
 
 # 知らないオプションは、ロックも fetch もせずに使い方の誤りで止まる
 before=$(git -C "$REPO" rev-parse HEAD)
