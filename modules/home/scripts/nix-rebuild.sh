@@ -445,43 +445,54 @@ max-jobs = auto"
 }
 
 # リモートのビルダー（/etc/nix/machines）のどれにも届かなければ、--local と同じく手元でビルドする。
-# ラップトップは max-jobs = 0 なので、r995 が落ちていると何もビルドできず、毎朝の自動更新も失敗し続ける。
+# ラップトップは max-jobs = 0 なので、r995 が落ちていると何もビルドできない。
 # nix store ping ではなく SSH の口への TCP の接続で見るのは、ビルダーの鍵が root（nix-daemon）のもので、この利用者からは
-# 読めないため。ファイルが無いか空のホスト（r995 自身）は確かめない。
-# 1 回の失敗で切り替えないのは、復帰の直後に自動更新が走ると Tailscale がまだつながっておらず、届くビルダーがあるのに
-# 全ホストの検証ビルドを手元で実行してしまうため。間隔は環境から受ける（テストが縮める）
+# 読めないため。ファイルが無いか、ビルダーの行が無いホスト（r995 自身）は確かめない。
+# 1 回の失敗で切り替えず、決めた時間まで確かめ直すのは、復帰の直後に実行すると Tailscale がまだつながっておらず、届く
+# ビルダーがあるのに全ホストのビルドを手元で実行してしまうため。回数でなく時間で待つのは、つながる前は名前の解決が
+# すぐ失敗し、回数では間の待ちの分しか待たないため。間隔と時間は環境から受ける（テストが縮める）
 MACHINES=${NIX_REBUILD_MACHINES:-/etc/nix/machines}
 PROBE_INTERVAL=${NIX_REBUILD_PROBE_INTERVAL:-5}
-PROBE_ROUNDS=3
-any_builder_reachable() {
-  local uri hostport host port
+PROBE_WINDOW=${NIX_REBUILD_PROBE_WINDOW:-30}
+
+# builder_addresses: machines の行ごとに、ビルダーの「ホスト[:ポート]」を出す（ssh-ng://user@host の形）
+builder_addresses() {
+  local uri hostport
   while read -r uri _; do
     [[ -n "$uri" && "$uri" != \#* ]] || continue
     hostport=${uri#*://}
-    hostport=${hostport#*@}
+    printf '%s\n' "${hostport#*@}"
+  done < "$MACHINES"
+}
+
+# any_reachable <ホスト[:ポート]>...: どれかの SSH の口に、5 秒以内に TCP でつながれば 0
+any_reachable() {
+  local hostport host port
+  for hostport in "$@"; do
     host=${hostport%%:*}
     port=22
     [[ "$hostport" != *:* ]] || port=${hostport##*:}
     # 名前とポートは引数で渡す（文字列に埋め込むと、machines の中身がコマンドとして読まれる）
     # shellcheck disable=SC2016
-    if timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$host" "$port" 2> /dev/null; then
-      return 0
-    fi
-  done < "$MACHINES"
+    timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$host" "$port" 2> /dev/null && return 0
+  done
   return 1
 }
 
 fall_back_to_local_builds() {
   [[ -z "$LOCAL" && -s "$MACHINES" ]] || return 0
-  local round names
-  for ((round = 1; round <= PROBE_ROUNDS; round++)); do
-    any_builder_reachable && return 0
-    ((round == PROBE_ROUNDS)) || sleep "$PROBE_INTERVAL"
+  local builders start
+  mapfile -t builders < <(builder_addresses)
+  ((${#builders[@]} > 0)) || return 0
+  start=$(date +%s.%N)
+  until any_reachable "${builders[@]}"; do
+    if awk -v s="$start" -v n="$(date +%s.%N)" -v w="$PROBE_WINDOW" 'BEGIN { exit !(n - s >= w) }'; then
+      echo "⚠️  リモートのビルダー（${builders[*]}）に届かないので、手元でビルドします（--local と同じ）"
+      LOCAL=1
+      return 0
+    fi
+    sleep "$PROBE_INTERVAL"
   done
-  names=$(awk '$1 !~ /^#/ && NF { sub(/^[^:]*:\/\//, "", $1); sub(/^[^@]*@/, "", $1); printf "%s%s", sep, $1; sep = " " }' "$MACHINES")
-  [[ -n "$names" ]] || return 0
-  echo "⚠️  リモートのビルダー（$names）に届かないので、手元でビルドします（--local と同じ）"
-  LOCAL=1
 }
 
 usage() {
