@@ -46,6 +46,8 @@ export PATH="$WORK/bin:$PATH"
 export NIX_REBUILD_STORE_LOCK="$WORK/big-lock"
 export NIX_REBUILD_PROC_LOCKS="$WORK/locks"
 export NIX_REBUILD_LOCK_POLL=0.2
+# 実機の /etc/nix/machines（ラップトップでは r995）を読まない。届くかの確かめは、このテストの時間の計測を乱す
+export NIX_REBUILD_MACHINES="$WORK/machines"
 touch "$NIX_REBUILD_STORE_LOCK"
 INODE=$(stat -c %i "$NIX_REBUILD_STORE_LOCK")
 
