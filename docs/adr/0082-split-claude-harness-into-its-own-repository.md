@@ -147,7 +147,7 @@ nixfiles は、PC の設定（NixOS と home-manager）のリポジトリとし�
   が sh の本文に探していた `HEAD:modules/home/scripts/nix-rebuild.sh` が、Rust では `format!("HEAD:{path}")` と目印のパスに
   分かれて見つからず、`nix-rebuild update` が止まった（挙動は同じ）。代わりに claude-hooks の `post_merge_cleanup.rs` から
   引用符で囲んだ `"modules/home/scripts/nix-rebuild.sh"` を grep する照合を試したが、捨てた。ソースの文字列の照合は、今回と
-  同じくパスの組み立て方（`format!`、`concat!`、`Path::join`）を変える直しで落ち、逆にコメントやテストに同じ文字列が
+  同じくパスの組み立て方（`format!`、`concat!`、`Path::join`）を変える修正で落ち、逆にコメントやテストに同じ文字列が
   残れば、目印を変えても通る。こちらにファイルがあるかだけを確かめる。ハーネスのテストの目印も同じ値を固定で持つので、
   ハーネスの側で値を変えたときの食い違いはどちらのテストも捕まえない。ロックした版の claude-hooks を動かして確かめる
   方式は #688 に書いた
@@ -163,3 +163,8 @@ nixfiles は、PC の設定（NixOS と home-manager）のリポジトリとし�
   claude-sync で一時のホームに配り、hook をそのホームで動かす。試して捨てた形: 取り出したハーネスのソースの中の辞書の
   パスを、ja-terms の環境変数で hook に渡す形。ハーネスの内部の置き場をこちらに書くことになり、辞書の配られた実際の
   ホームでは、渡す行を消しても検査が通って、退行を見つけられなかった
+- 2026-12-10: claude-harness の PR #471（c2c002b7）が、`slurm-run.sh` と `slurm-history.sh` を共通から個人の環境の層
+  （tagawa0525/claude-harness-home）に移した。層のスクリプトは、共通の `lib/claude-hooks-script.sh` で claude-hooks の
+  サブコマンドを呼ぶ 2 行のラッパーになった。`harness-contract.sh` は、同じ 2 行のラッパーを lock の版の共通の lib の隣に
+  作って動かす。比べた形: 層を flake input にして実物のラッパーを動かす形。層は各機械で clone を記録して配る形
+  （claude-harness の ADR-0111）なので、input にすると層の版を記録と lock の 2 か所で持つことになり、採らなかった

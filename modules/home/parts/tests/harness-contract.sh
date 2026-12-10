@@ -12,7 +12,7 @@
 #      hook は、lock の版の claude-sync（構成の `.local/bin/claude-sync`）で一時のホームに配ってから動かす。hook の
 #      ja-terms がホームの下の共通の辞書を読み、辞書を配る activation はこの検査の後に走るため
 #   2. Slurm のパーティションの名前、NFS の入口、終わったジョブの記録の置き場で、ハーネスの slurm-run.sh と
-#      slurm-history.sh が動く
+#      slurm-history.sh が動く（2 つは個人の環境の層が配るラッパーで、中身はハーネスの claude-hooks にある）
 #   3. ハーネスの post-merge-cleanup が、こちらの nix-rebuild.sh を「rebuild する構成のリポジトリ」の目印にして、マージの
 #      後に rebuild を知らせる
 #   4. nix-rebuild.sh が main に直接コミットするのは flake.lock だけ（hook の main への直接コミットの例外。hook の側の
@@ -126,7 +126,7 @@ fi
 # ハーネスのスクリプトの本文でなく、偽の sbatch などの下で動かして、渡す値を見る（本文の書き方や、中身を claude-hooks に
 # 移す修正で落ちないように）
 echo "==> Slurm の構成（modules/slurm/）でハーネスのスクリプトを動かす"
-# ハーネスの slurm-run.sh は、中身を claude-hooks に持ち、sh はそれを呼ぶだけ（claude-harness の ADR-0101）。sh は
+# slurm-run.sh は、中身を claude-hooks に持ち、sh はそれを呼ぶだけ（claude-harness の ADR-0101）。sh は
 # バイナリを $HOME/.claude/bin から引くが、下の submit は一時のホームで動かすので、そこには無い。実際のホームの
 # バイナリは前の lock の版で、進めた lock の版は切り替えの activation まで配置されない。lock の版のバイナリを
 # ビルドして、CLAUDE_HOOKS_BIN で渡す（下の post-merge-cleanup の検査も同じバイナリを使う）
@@ -139,8 +139,23 @@ HOOKS="$(nix build --no-link --print-out-paths --option warn-dirty false "$HOOKS
 }
 # この後に動かすハーネスの sh が、実際のホームの前の lock の版のバイナリを引かないよう、検査の全体に渡す
 export CLAUDE_HOOKS_BIN="$HOOKS"
-RUN="$HARNESS_SCRIPTS/slurm-run.sh"
-HISTORY="$HARNESS_SCRIPTS/slurm-history.sh"
+# slurm-run.sh と slurm-history.sh は、共通のハーネスでなく個人の環境の層（claude-harness-home）が配る 2 行のラッパーで、
+# 中身は共通の lib/claude-hooks-script.sh と claude-hooks のサブコマンドにある。層は各機械で clone を記録して配る形で、
+# この flake の input ではないので、層のラッパーと同じ 2 行を共通の lib の隣に作って動かす（層を input にしない理由は
+# ADR-0082 の補足 2026-12-10）
+LAYER_SCRIPTS="$WORK/layer-scripts"
+mkdir -p "$LAYER_SCRIPTS"
+# ストアの読み出し専用の権限をコピーしない（コピーすると、終わりの rm -rf が消せずに失敗する）
+cp -R --no-preserve=mode "$HARNESS_SCRIPTS/lib" "$LAYER_SCRIPTS/lib"
+for name in slurm-run slurm-history; do
+  # 層のラッパーと同じく sh で動かす（shebang が無いと bash が代わりに動かし、sh で動かない形を見逃す）
+  # shellcheck disable=SC2016
+  printf '%s\n' '#!/bin/sh' '. "$(dirname "$0")/lib/claude-hooks-script.sh"' "claude_hooks_script $name \"\$@\"" \
+    >"$LAYER_SCRIPTS/$name.sh"
+  chmod +x "$LAYER_SCRIPTS/$name.sh"
+done
+RUN="$LAYER_SCRIPTS/slurm-run.sh"
+HISTORY="$LAYER_SCRIPTS/slurm-history.sh"
 
 # 見つからないときは空にして、下の ✗ で知らせる（set -e と pipefail で、何も出さずに止まらないように）
 protected=$(grep -o '"[a-z0-9]* Nodes=[^"]*PreemptMode=OFF' modules/slurm/common.nix | cut -d' ' -f1 | tr -d '"' || true)
