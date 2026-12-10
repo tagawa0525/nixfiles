@@ -30,8 +30,9 @@ export GIT_CONFIG_NOSYSTEM=1
 unset NIX_CONFIG
 # 実機の /etc/nix/machines（ラップトップでは r995）を読まない。無いファイルは、ビルダーの無いホストと同じ扱い
 export NIX_REBUILD_MACHINES="$WORK/machines"
-# 届かないビルダーを確かめ直す間隔を縮める（既定のままだと、届かない場合のテストが待つ）
+# 届かないビルダーを確かめ直す間隔と、待つ時間を縮める（既定のままだと、届かない場合のテストが待つ）
 export NIX_REBUILD_PROBE_INTERVAL=0.1
+export NIX_REBUILD_PROBE_WINDOW=0.3
 git config --global user.name test
 git config --global user.email test@example.com
 git config --global init.defaultBranch main
@@ -525,24 +526,25 @@ else
 fi
 kill "$LISTENER" 2>/dev/null || true
 
-# 復帰の直後は Tailscale がまだつながっていない。少し遅れて届くようになるビルダーは、1 回の失敗で手元に切り替えない
-late_port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+# 復帰の直後は Tailscale がまだつながっていない。名前の解決や接続がすぐ失敗しても、待つ時間のうちに届くようになった
+# ビルダーには投げる（回数で数えると、すぐ失敗する間は数秒で手元に切り替わる）。ポートは最初から取っておき、受け付けを
+# 遅らせる（listen までは接続を拒む。ポートを手放すと、その間にほかに取られうる）
 python3 -c '
-import socket, sys, time
-time.sleep(1.5)
-s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(); time.sleep(30)
-' "$late_port" &
+import socket, time
+s = socket.socket(); s.bind(("127.0.0.1", 0))
+print(s.getsockname()[1], flush=True); time.sleep(2.5); s.listen(); time.sleep(30)
+' > "$WORK/late.port" &
 LISTENER=$!
-machine "$late_port" > "$WORK/machines"
+for _ in $(seq 50); do [[ -s "$WORK/late.port" ]] && break; sleep 0.1; done
+machine "$(cat "$WORK/late.port")" > "$WORK/machines"
 git -C "$REPO" checkout -q -- flake.lock 2>/dev/null || true
 rm -f "$WORK/sudo.args" "$WORK/nix.config"
-NIX_REBUILD_PROBE_INTERVAL=1 bash "$SCRIPT" update >"$WORK/out" 2>&1 || true
+NIX_REBUILD_PROBE_INTERVAL=0.5 NIX_REBUILD_PROBE_WINDOW=6 bash "$SCRIPT" update >"$WORK/out" 2>&1 || true
 if [[ "$(cat "$WORK/sudo.args" 2>/dev/null)" == "/run/current-system/sw/bin/nixos-rebuild switch --flake $REPO" ]] &&
   [[ -s "$WORK/nix.config" ]] && ! grep -q "builders =" "$WORK/nix.config"; then
-  ok "最初の確認の後に届くようになったビルダーには、そのまま投げる"
+  ok "待つ時間のうちに届くようになったビルダーには、そのまま投げる"
 else
-  ng "最初の確認の後に届くようになったビルダーには、そのまま投げる: $(cat "$WORK/sudo.args" 2>/dev/null)"
+  ng "待つ時間のうちに届くようになったビルダーには、そのまま投げる: $(cat "$WORK/sudo.args" 2>/dev/null)"
 fi
 kill "$LISTENER" 2>/dev/null || true
 rm -f "$WORK/machines"
