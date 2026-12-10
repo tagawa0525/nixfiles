@@ -7,7 +7,7 @@
 #        nix-rebuild.sh update [input...]   input を挙げると、その input だけを進める（例: update claude-harness）
 #        --local（rebuild か update の後に付ける）: リモートのビルダー（ラップトップでは計算ノードの r995）に投げず、
 #        手元でビルドする。既定は投げる（速い）。計算ノードが時間を記録する Slurm のジョブを実行している間に、その時間を
-#        乱さずにビルドするための逃げ道
+#        乱さずにビルドするための逃げ道。リモートのビルダーのどれにも届かなければ、付けなくても手元でビルドする
 
 set -e
 
@@ -282,7 +282,7 @@ update() {
     fi
   fi
   # nix flake update は、flake に無い input の名前を警告だけで通す（終了コード 0）。打ち間違いのまま検証と切り替えまで
-  # 進むと、直しが入っていないのに成功に見えるので、進める lock（pull の後）の input の名前と照らす。
+  # 進むと、修正が入っていないのに成功に見えるので、進める lock（pull の後）の input の名前と照らす。
   # 引数の無い経路（毎朝の自動更新）は、jq と lock の形に頼らせない
   if (($# > 0)); then
     local known input
@@ -303,7 +303,7 @@ update() {
   echo "⬆️  Updating flake..."
   # set -e による即終了を避けて明示ハンドリングする（部分的に書き換わった
   # flake.lock が残ると翌日以降の git pull --rebase が詰まるため）
-  # input を挙げたときは、それだけを進める。ハーネス（claude-harness）の直しを、その日の nixpkgs のビルドの失敗に
+  # input を挙げたときは、それだけを進める。ハーネス（claude-harness）の修正を、その日の nixpkgs のビルドの失敗に
   # 巻き込まれずに反映するため
   if ! nix flake update "$@"; then
     echo "❌ Flake update failed"
@@ -326,8 +326,8 @@ update() {
   echo "🧪 Verifying all host configurations..."
   # 未検証の flake.lock を main に push しないための必須ゲート。
   # ラップトップでは nix-distributed-builds により実ビルドは r995 で走る
-  # （評価と成果物の転送のみローカル）。r995 に到達できない場合はここで
-  # 失敗し、push されない。
+  # （評価と成果物の転送のみローカル）。r995 に届かなければ、fall_back_to_local_builds が手元のビルドに切り替えている。
+  # ビルドに失敗すれば、ここで止まり、push されない。
   if ! hosts=$(nix eval .#nixosConfigurations --apply 'c: builtins.concatStringsSep " " (builtins.attrNames c)' --raw); then
     echo "❌ Failed to enumerate hosts, not switching or pushing"
     reset_lock
@@ -444,6 +444,33 @@ use_local_builds() {
 max-jobs = auto"
 }
 
+# リモートのビルダー（/etc/nix/machines）のどれにも届かなければ、--local と同じく手元でビルドする（ADR-0085）。
+# ラップトップは max-jobs = 0 なので、r995 が落ちていると何もビルドできず、毎朝の自動更新も失敗し続ける。
+# nix store ping ではなく SSH の口への TCP の接続で見るのは、ビルダーの鍵が root（nix-daemon）のもので、この利用者からは
+# 読めないため。ファイルが無いか空のホスト（r995 自身）は確かめない
+MACHINES=${NIX_REBUILD_MACHINES:-/etc/nix/machines}
+fall_back_to_local_builds() {
+  [[ -z "$LOCAL" && -s "$MACHINES" ]] || return 0
+  local uri hostport host port unreachable=()
+  while read -r uri _; do
+    [[ -n "$uri" && "$uri" != \#* ]] || continue
+    hostport=${uri#*://}
+    hostport=${hostport#*@}
+    host=${hostport%%:*}
+    port=22
+    [[ "$hostport" != *:* ]] || port=${hostport##*:}
+    # 名前とポートは引数で渡す（文字列に埋め込むと、machines の中身がコマンドとして読まれる）
+    # shellcheck disable=SC2016
+    if timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$host" "$port" 2> /dev/null; then
+      return 0
+    fi
+    unreachable+=("$hostport")
+  done < "$MACHINES"
+  ((${#unreachable[@]} > 0)) || return 0
+  echo "⚠️  リモートのビルダー（${unreachable[*]}）に届かないので、手元でビルドします（--local と同じ）"
+  LOCAL=1
+}
+
 usage() {
   echo "Usage: $0 {rebuild|update [input...]} [--local]"
   exit 1
@@ -455,12 +482,14 @@ case "${1:-}" in
     parse_args "${@:2}"
     ((${#ARGS[@]} == 0)) || usage
     exclusive "$@"
+    fall_back_to_local_builds
     use_local_builds
     rebuild
     ;;
   update)
     parse_args "${@:2}"
     exclusive "$@"
+    fall_back_to_local_builds
     use_local_builds
     update "${ARGS[@]}"
     ;;
