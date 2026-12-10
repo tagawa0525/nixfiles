@@ -30,6 +30,8 @@ export GIT_CONFIG_NOSYSTEM=1
 unset NIX_CONFIG
 # 実機の /etc/nix/machines（ラップトップでは r995）を読まない。無いファイルは、ビルダーの無いホストと同じ扱い
 export NIX_REBUILD_MACHINES="$WORK/machines"
+# 届かないビルダーを確かめ直す間隔を縮める（既定のままだと、届かない場合のテストが待つ）
+export NIX_REBUILD_PROBE_INTERVAL=0.1
 git config --global user.name test
 git config --global user.email test@example.com
 git config --global init.defaultBranch main
@@ -520,6 +522,27 @@ if [[ "$(cat "$WORK/sudo.args" 2>/dev/null)" == "/run/current-system/sw/bin/nixo
   ok "届くビルダーが 1 つでもあれば、update はビルドの置き場を変えない"
 else
   ng "届くビルダーが 1 つでもあれば、update はビルドの置き場を変えない: $(cat "$WORK/sudo.args" 2>/dev/null)"
+fi
+kill "$LISTENER" 2>/dev/null || true
+
+# 復帰の直後は Tailscale がまだつながっていない。少し遅れて届くようになるビルダーは、1 回の失敗で手元に切り替えない
+late_port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+python3 -c '
+import socket, sys, time
+time.sleep(1.5)
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(("127.0.0.1", int(sys.argv[1]))); s.listen(); time.sleep(30)
+' "$late_port" &
+LISTENER=$!
+machine "$late_port" > "$WORK/machines"
+git -C "$REPO" checkout -q -- flake.lock 2>/dev/null || true
+rm -f "$WORK/sudo.args" "$WORK/nix.config"
+NIX_REBUILD_PROBE_INTERVAL=1 bash "$SCRIPT" update >"$WORK/out" 2>&1 || true
+if [[ "$(cat "$WORK/sudo.args" 2>/dev/null)" == "/run/current-system/sw/bin/nixos-rebuild switch --flake $REPO" ]] &&
+  [[ -s "$WORK/nix.config" ]] && ! grep -q "builders =" "$WORK/nix.config"; then
+  ok "最初の確認の後に届くようになったビルダーには、そのまま投げる"
+else
+  ng "最初の確認の後に届くようになったビルダーには、そのまま投げる: $(cat "$WORK/sudo.args" 2>/dev/null)"
 fi
 kill "$LISTENER" 2>/dev/null || true
 rm -f "$WORK/machines"
