@@ -126,7 +126,7 @@ fi
 # ハーネスのスクリプトの本文でなく、偽の sbatch などの下で動かして、渡す値を見る（本文の書き方や、中身を claude-hooks に
 # 移す修正で落ちないように）
 echo "==> Slurm の構成（modules/slurm/）でハーネスのスクリプトを動かす"
-# ハーネスの slurm-run.sh は、中身を claude-hooks に持ち、sh はそれを呼ぶだけ（claude-harness の ADR-0101）。sh は
+# slurm-run.sh は、中身を claude-hooks に持ち、sh はそれを呼ぶだけ（claude-harness の ADR-0101）。sh は
 # バイナリを $HOME/.claude/bin から引くが、下の submit は一時のホームで動かすので、そこには無い。実際のホームの
 # バイナリは前の lock の版で、進めた lock の版は切り替えの activation まで配置されない。lock の版のバイナリを
 # ビルドして、CLAUDE_HOOKS_BIN で渡す（下の post-merge-cleanup の検査も同じバイナリを使う）
@@ -141,8 +141,8 @@ HOOKS="$(nix build --no-link --print-out-paths --option warn-dirty false "$HOOKS
 export CLAUDE_HOOKS_BIN="$HOOKS"
 # slurm-run.sh と slurm-history.sh は、共通のハーネスでなく個人の環境の層（claude-harness-home）が配る 2 行のラッパーで、
 # 中身は共通の lib/claude-hooks-script.sh と claude-hooks のサブコマンドにある。層は各機械で clone を記録して配る形で、
-# この flake の input ではないので、層のラッパーと同じ 2 行を共通の lib の隣に作って動かす（層を input にすると、
-# 層の版を記録と lock の 2 か所で持つ）
+# この flake の input ではないので、層のラッパーと同じ 2 行を共通の lib の隣に作って動かす（層を input にしない理由は
+# ADR-0082 の補足 2026-12-10）
 LAYER_SCRIPTS="$WORK/layer-scripts"
 mkdir -p "$LAYER_SCRIPTS"
 # ストアの読み出し専用の権限をコピーしない（コピーすると、終わりの rm -rf が消せずに失敗する）
