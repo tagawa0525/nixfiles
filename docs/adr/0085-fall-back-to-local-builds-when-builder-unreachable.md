@@ -40,7 +40,7 @@ lock は元に戻り、更新できなかった。`rebuild` も、ビルドの�
 - 案 B は、r995 が動いているときも手元にジョブを割り振る。ラップトップでのビルドは遅く熱いので r995 に寄せる、という
   `max-jobs = 0` の理由（`client.nix` のコメント）と合わない
 - 案 C は、r995 が落ちるたびに、失敗の出力から原因を読み取って `--local` を付け直す手間を人に残す
-- `nix store ping` は、nix-daemon（root）の鍵 `/root/.ssh/nix-remote-builder` を使うので、利用者の権限で実行する
+- `nix store ping` は、nix-daemon（root）の鍵 `/root/.ssh/nix-remote-builder` を使うので、一般ユーザーの権限で実行する
   `nix-rebuild.sh` からは同じ条件で確かめられない。TCP の接続は鍵が要らず、落ちている、Tailscale から外れている、名前を
   引けない、のどれも捉える。認証の失敗は捉えないが、それは設定の誤りで、手元に切り替えて隠すものではない
 - ビルダーを書いた設定は `/etc/nix/machines` を読む（ホストの名前を `nix-rebuild.sh` に重ねて書かない）。ファイルが

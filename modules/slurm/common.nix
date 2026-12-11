@@ -67,7 +67,7 @@ in
       # timed のジョブの合計は投げる側が数える（docs/adr/0052、docs/adr/0053）
       PreemptType=preempt/partition_prio
       PreemptMode=SUSPEND,GANG
-      # 利用者が待っている自分のジョブの順番を変えられるようにする（scontrol top。claude-harness の docs/adr/0007）
+      # 一般ユーザーが待っている自分のジョブの順番を変えられるようにする（scontrol top。claude-harness の docs/adr/0007）
       SchedulerParameters=enable_user_top
       # 優先度を「10000 + 待った分 − nice」にする。投げた順に走り、scontrol top が付けた nice は何分ぶん
       # 後ろに回したかの意味になる。基礎は、投げたばかりのジョブを優先度 1 にしないため（scontrol top は

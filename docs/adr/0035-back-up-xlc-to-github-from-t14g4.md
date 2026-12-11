@@ -35,7 +35,7 @@ xlc の origin は r995 の作業用リポジトリ（`r995:/home/tagawa/github/
 ## 決定と理由
 
 案 A を採る。バックアップは r995 の今のブランチとタグのミラーにし、rebase と削除も反映する。作業用の clone の remote と
-`refs/remotes` に触れないので、xlc の手順に影響しない。送る ref を heads と tags に限り、作業用リポジトリのほかの ref を
+`refs/remotes` に触れないので、xlc の手順に影響を与えない。送る ref を heads と tags に限り、作業用リポジトリのほかの ref を
 公開しない。
 
 - スクリプト `xlc-github-backup` は `~/.local/state/xlc-github-backup/xlc.git` を中継に使い、無ければ `git init --bare` で作る
