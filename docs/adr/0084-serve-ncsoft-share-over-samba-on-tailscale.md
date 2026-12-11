@@ -19,7 +19,7 @@ Windows の PC では GUI の Ghidra が同じプロジェクトを開く。ハ�
 
 r995 は tagawa が 1 人で使う機械で、外部への入口は Tailscale（`tailscale0`）に絞っている。既存の共有は
 `modules/slurm/server.nix` の NFSv4 だけで、Slurm のジョブの作業の場所を Linux のホストに `tailscale0` でだけ出す。
-Samba は入っていない。Windows の PC では、この NFS の共有を使えない（依頼元のセッションの確認）ので、利用者が、
+Samba は入っていない。Windows の PC では、この NFS の共有を使えない（依頼元のセッションの確認）ので、ユーザーが、
 Windows からは SMB で開くと決めた（2026-11-27）。
 
 ## 検討した案
@@ -57,7 +57,7 @@ r995 の btrfs に `/srv/ncsoft` を置き、Samba の共有 `ncsoft` を `tails
   loopback 以外を断り、`hosts deny = ALL` にする
 - ゲスト不可、`valid users = tagawa`、SMB2 以上（`server min protocol`）
 - `nmbd`（名前解決）と `winbindd`（ドメイン）は止める
-- Samba のパスワードは nix に書かない。利用者が r995 で `sudo smbpasswd -a tagawa` を実行して決める
+- Samba のパスワードは nix に書かない。ユーザーが r995 で `sudo smbpasswd -a tagawa` を実行して決める
 - 共有の中を指すsymlinkは、smbd がサーバー側で辿って Windows に実体として見せる（`follow symlinks` の既定）。
   共有の外を指すものは辿らない（`wide links` の既定の no）
 - Windows の読み取り専用の属性は、所有者の書き込みの権限（POSIX の mode）に対応させる（`map readonly = yes`。付けると write ビットを外し、外すと所有者の write ビットを付ける双方向の対応）。
@@ -83,7 +83,7 @@ r995 の btrfs に `/srv/ncsoft` を置き、Samba の共有 `ncsoft` を `tails
 ### 確認
 
 - `testparm` が設定を読めること（`nix flake check` の評価と、`environment.etc."samba/smb.conf"` のビルド）
-- 利用者が `smbpasswd -a tagawa` を実行した後、Windows の PC から Tailscale のアドレスで `\\<r995>\ncsoft` を開いて読み書きできること
+- ユーザーが `smbpasswd -a tagawa` を実行した後、Windows の PC から Tailscale のアドレスで `\\<r995>\ncsoft` を開いて読み書きできること
 - Tailscale 以外の経路からは、445 に届かないこと
 
 ## 変更

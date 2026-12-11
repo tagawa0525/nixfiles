@@ -38,7 +38,7 @@ Slurm 26.05.4 の accounting の置き場は `accounting_storage/slurmdbd` だ�
 `services.mysql` で済み、ユーザーは Nix の設定なら保守の手間は大きくないと判断した。
 
 - `modules/slurm/server.nix` で `services.slurm.dbdserver` と `services.mysql`（MariaDB）を有効にし、DB `slurm_acct_db`
-  と、その全権を持つ `slurm` の利用者を作る
+  と、その全権を持つ `slurm` のユーザーを作る
 - DB の認証は unix socket で、パスワードを置かない。slurmdbd は `SlurmUser`（`slurm`）になってから DB に接続する
   （`src/slurmdbd/slurmdbd.c` の `become_slurm_user` のあとの `acct_storage_g_get_connection`）
 - `modules/slurm/common.nix` に `AccountingStorageType=accounting_storage/slurmdbd` と `AccountingStorageHost=r995` を
@@ -92,7 +92,7 @@ Slurm 26.05.4 の accounting の置き場は `accounting_storage/slurmdbd` だ�
 - 2026-10-12: slurm.conf に accounting の無い構成（`AccountingStorageType` が無い。01:47 に `update` で当てた main）で投げた
   ジョブ（124、125。01:56 に投入、slurmdbd の最初の起動は 02:14）は、QOS が空のまま走り、`sacct` の記録は JobName が
   `allocation`、User が `root`、QOS が `Unknown` になった。accounting のある構成（`52861f2`、PR #350 のマージ。02:57 の `update` で当て、slurmdbd が起動した）で投げたジョブ
-  （126、127）は QOS が `normal` で、名前と利用者も残った。assoc は 4 本とも無い（`AssocID` が 0）。
+  （126、127）は QOS が `normal` で、名前とユーザーも残った。assoc は 4 本とも無い（`AssocID` が 0）。
   124、125 は、その後 accounting のある構成で slurmctld が何度か起動し直しても QOS が空のままだった（観察。ソースでは
   確かめていない。管理者は `scontrol update JobId=<番号> QOS=normal` で変えられる）。
   `_set_top`（`src/slurmctld/job_mgr.c`）は QOS の違うジョブを下げる対象から外すので、両方が待ち行列に混ざっている間は

@@ -150,7 +150,7 @@ check "クライアントは止めない" alive "$client"
 check "つないだままのプロセスを知らせる" said "$client.*some-nix-client"
 check "同じプロセスは 1 回だけ知らせる" test "$(grep -c -- "some-nix-client" "$WORK/out")" = 1
 
-echo "==> 排他ロックが待っているが、持ち主が nix-daemon のワーカーの形でない"
+echo "==> 排他ロックが待っているが、所有者が nix-daemon のワーカーの形でない"
 spawn some-other-holder
 other=$SPAWNED
 {

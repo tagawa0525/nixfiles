@@ -59,7 +59,7 @@ LOCK_POLL=${NIX_REBUILD_LOCK_POLL:-5}
 #
 # 待ちは /proc/locks で見る（root のプロセスの中は読めないが、ロックの表は誰でも読める）。nix のコマンドの待ちが
 # 2 回続けて見えたら（瞬間的な待ちを拾わない）、待っていることを 1 回知らせ、ロックを共有で持つプロセスを調べる。
-# switch は止めない（持ち主が終われば、そのまま先へ進む）。
+# switch は止めない（所有者が終われば、そのまま先へ進む）。
 watch_store_lock() {
   local inode tick kind pid nix_waits holders waiting=0 announced="" reported=" "
   inode=$(stat -c %i "$STORE_LOCK" 2> /dev/null) || return 0
@@ -71,7 +71,7 @@ watch_store_lock() {
     nix_waits=""
     holders=()
     # ロックの表の行は「1: FLOCK ADVISORY READ <pid> <dev>:<inode> ...」で、待ちの行は 2 列目に「->」が入る。
-    # 待ちと持ち主を、同じ時点の表から 1 回で読む。
+    # 待ちと所有者を、同じ時点の表から 1 回で読む。
     # dev と inode では big-lock を特定しきれない（btrfs は subvolume ごとに inode 番号を振り、表の dev は
     # subvolume で変わらない。stat の返す dev とも違う）。待つ側が nix のコマンドであることで絞る
     while read -r kind pid; do
@@ -88,7 +88,7 @@ watch_store_lock() {
       continue
     fi
     ((++waiting >= 2)) || continue
-    # 持ち主を下で 1 つも読み取れなくても、待ちだけは知らせる
+    # 所有者を下で 1 つも読み取れなくても、待ちだけは知らせる
     if [[ -z "$announced" ]]; then
       announced=1
       echo "⏳ ストアの DB の排他ロックを待っています（$STORE_LOCK）。共有で持つプロセスが終わるまで進みません"
@@ -446,7 +446,7 @@ max-jobs = auto"
 
 # リモートのビルダー（/etc/nix/machines）のどれにも届かなければ、--local と同じく手元でビルドする。
 # ラップトップは max-jobs = 0 なので、r995 が落ちていると何もビルドできない。
-# nix store ping ではなく SSH の口への TCP の接続で見るのは、ビルダーの鍵が root（nix-daemon）のもので、この利用者からは
+# nix store ping ではなく SSH の口への TCP の接続で見るのは、ビルダーの鍵が root（nix-daemon）のもので、このユーザーからは
 # 読めないため。ファイルが無いか、ビルダーの行が無いホスト（r995 自身）は確かめない。
 # 1 回の失敗で切り替えず、決めた時間まで確かめ直すのは、復帰の直後に実行すると Tailscale がまだつながっておらず、届く
 # ビルダーがあるのに全ホストのビルドを手元で実行してしまうため。回数でなく時間で待つのは、つながる前は名前の解決が
