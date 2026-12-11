@@ -8,7 +8,7 @@
 # 決定と、検討した代わりの案は docs/adr/0084-serve-ncsoft-share-over-samba-on-tailscale.md。
 # 受け付けるのは Tailscale（tailscale0、100.64.0.0/10）だけ。Samba のパスワードは秘密なので nix に書かない。
 # 初回に、ユーザーが r995 で `sudo smbpasswd -a tagawa` を実行して決める。
-{ ... }:
+_:
 
 let
   share = "/srv/ncsoft";
