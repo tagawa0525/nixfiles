@@ -1,12 +1,11 @@
 # =============================================================================
 # Lineage Classic の狩りNAVI の定期の取得
 # =============================================================================
-# 公式サイトの狩りNAVI（マップの区画ごとの討伐数とプレイヤーの集計）は、直近 24 時間の
-# 集計だけを公開していて、取り逃した期間は後から取れない。1 日 1 回、lc-re の
-# official_fetch.py --karinavi-only で取り、期間ごとのフォルダに残す。lc-lc の
-# hunt-sim の狩場の種類の割合と湧きの密度の材料にする。
-# r995 が止まっている間の代わりに、t14g4 で動かす（lc-re の
-# scripts/common/sync/karinavi/ は r995 用の同じ内容の unit）。
+# 公式サイトの狩りNAVI（マップの区画ごとの討伐数）は、直近 24 時間の集計だけを公開して
+# いて、取り逃した期間は後から取れない。1 日 1 回、lc-re の official_fetch.py
+# --karinavi-only で取り、期間ごとのフォルダに残す。lc-lc の hunt-sim の狩場の種類の
+# 割合と湧きの密度の材料にする。本来は r995 で取る予定で、r995 が止まっている間の
+# 代わりに t14g4 で動かす。
 # =============================================================================
 { pkgs, ... }:
 
@@ -14,6 +13,7 @@ let
   karinavi-fetch = pkgs.writeShellApplication {
     name = "karinavi-fetch";
     runtimeInputs = [
+      pkgs.coreutils
       pkgs.git
       pkgs.openssh
       pkgs.python3
@@ -32,13 +32,16 @@ let
       }
       # ユーザーの unit は system の network-online.target を待てない。起動直後に Persistent で
       # 走ってネットワークがまだ無いときに、その日の分を取り逃さないよう、10 分おきに 6 回まで
-      # やり直す
-      for attempt in 1 2 3 4 5 6; do
+      # 試す（最後の失敗の後は待たずに失敗で終える）
+      attempts=6
+      for attempt in $(seq "$attempts"); do
         if fetch; then
           exit 0
         fi
-        echo "karinavi-fetch: attempt $attempt failed" >&2
-        sleep 600
+        echo "karinavi-fetch: attempt $attempt of $attempts failed" >&2
+        if [ "$attempt" -lt "$attempts" ]; then
+          sleep 600
+        fi
       done
       exit 1
     '';
