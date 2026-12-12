@@ -15,6 +15,7 @@
     ../../modules/users/tagawa.nix # 住人: tagawa
     ../../modules/slurm/submit.nix # r995 の Slurm に投入する
     ./xlc-github-backup.nix # xlc を r995 から GitHub にミラーする
+    ./karinavi-fetch.nix # Lineage Classic の狩りNAVI を毎日取る
   ];
 
   # networking.hostName はディレクトリ名から flake.nix の mkHost が自動設定する
