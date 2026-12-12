@@ -19,11 +19,28 @@ let
       pkgs.python3
     ];
     text = ''
-      repo="$HOME/github/lc-re"
-      # main の修正を取り込んでから実行する。取得は標準ライブラリだけを使う
-      git -C "$repo" pull --quiet --ff-only
-      python3 "$repo/scripts/common/static/official_fetch.py" --karinavi-only \
-        --out "$HOME/ncsoft/web-cache/official"
+      # 作業用の clone（~/github/lc-re）はブランチを切り替えうるので、このジョブ専用の clone を
+      # 毎回 origin/main に合わせてから実行する。取得は標準ライブラリだけを使う
+      repo="$HOME/.local/state/karinavi-fetch/lc-re"
+      # `if fetch` の中では set -e が効かないので、各段を && でつなぎ、途中の失敗で止める
+      fetch() {
+        { [ -d "$repo/.git" ] || git clone --quiet git@github.com:tagawa0525/lc-re.git "$repo"; } &&
+          git -C "$repo" fetch --quiet origin main &&
+          git -C "$repo" checkout --quiet --detach FETCH_HEAD &&
+          python3 "$repo/scripts/common/static/official_fetch.py" --karinavi-only \
+            --out "$HOME/ncsoft/web-cache/official"
+      }
+      # ユーザーの unit は system の network-online.target を待てない。起動直後に Persistent で
+      # 走ってネットワークがまだ無いときに、その日の分を取り逃さないよう、10 分おきに 6 回まで
+      # やり直す
+      for attempt in 1 2 3 4 5 6; do
+        if fetch; then
+          exit 0
+        fi
+        echo "karinavi-fetch: attempt $attempt failed" >&2
+        sleep 600
+      done
+      exit 1
     '';
   };
 in
@@ -33,11 +50,7 @@ in
 
   home-manager.users.tagawa.systemd.user = {
     services.karinavi-fetch = {
-      Unit = {
-        Description = "Fetch the Lineage Classic karinavi 24h snapshot";
-        Wants = [ "network-online.target" ];
-        After = [ "network-online.target" ];
-      };
+      Unit.Description = "Fetch the Lineage Classic karinavi 24h snapshot";
       Service = {
         Type = "oneshot";
         ExecStart = "${karinavi-fetch}/bin/karinavi-fetch";
