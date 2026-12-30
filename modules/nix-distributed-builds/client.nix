@@ -37,7 +37,10 @@ let
   # → 分散ビルドを有効化
   # 登録されていなければ buildMachines を空にして初回 rebuild の詰まりを回避
   thisHostKeyFile = "${self}/modules/nix-distributed-builds/keys/${config.networking.hostName}-builder.pub";
-  remoteBuilderReady = builtins.pathExists thisHostKeyFile;
+  # r995 を長く止める間は false にして、手元だけでビルドする。nix-rebuild は届かないビルダーを避けて手元に切り替える
+  # （ADR-0085）が、nix flake check や nix build は max-jobs = 0 のままでは何も作れない。r995 を戻したら true に戻す
+  builderInService = false;
+  remoteBuilderReady = builderInService && builtins.pathExists thisHostKeyFile;
 in
 {
   # r995 のホスト鍵を固定 (MITM 防止 & 初回プロンプトの抑止)
